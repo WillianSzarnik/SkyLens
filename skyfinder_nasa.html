@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#05070d">
+<title>SkyFinder NASA — Localizador do Céu</title>
+<style>
+:root{--bg:#05070d;--panel:#0b1020;--line:#202a40;--text:#edf3ff;--muted:#91a0ba;--accent:#55d6ff;--ok:#65e6a2;--warn:#ffd166;--danger:#ff6b7a}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+button,input{font:inherit}
+.app{height:100dvh;display:grid;grid-template-columns:1fr 1fr;position:relative}
+.camera{position:relative;background:#000;overflow:hidden}
+#video{width:100%;height:100%;object-fit:cover;transform:scaleX(1)}
+.camera:after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at center,transparent 35%,rgba(0,0,0,.28) 100%)}
+.crosshair{position:absolute;left:50%;top:50%;width:48px;height:48px;transform:translate(-50%,-50%);border:1px solid rgba(255,255,255,.8);border-radius:50%;z-index:5}
+.crosshair:before,.crosshair:after{content:"";position:absolute;background:rgba(255,255,255,.8)}
+.crosshair:before{width:72px;height:1px;left:-13px;top:23px}
+.crosshair:after{height:72px;width:1px;left:23px;top:-13px}
+.topbar{position:absolute;z-index:10;left:12px;right:12px;top:12px;display:flex;justify-content:space-between;gap:8px}
+.badge{background:rgba(5,7,13,.78);border:1px solid rgba(255,255,255,.13);backdrop-filter:blur(10px);padding:8px 10px;border-radius:10px;font-size:12px}
+.controls{position:absolute;z-index:10;left:12px;right:12px;bottom:12px;display:flex;flex-wrap:wrap;gap:8px}
+button{border:1px solid var(--line);background:#11192b;color:var(--text);border-radius:10px;padding:10px 12px;cursor:pointer}
+button.primary{background:#123c4a;border-color:#1f6d82}
+button:active{transform:translateY(1px)}
+.panel{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;min-width:0}
+.header{padding:14px 16px;border-bottom:1px solid var(--line)}
+.header h1{font-size:16px;margin:0 0 4px}
+.header p{font-size:11px;color:var(--muted);margin:0}
+.info{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:10px;border-bottom:1px solid var(--line)}
+.stat{background:#080d19;border:1px solid #182136;border-radius:9px;padding:7px;min-width:0}
+.stat b{display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stat span{font-size:10px;color:var(--muted)}
+.skywrap{position:relative;flex:1;min-height:0;padding:10px}
+#sky{width:100%;height:100%;display:block;background:radial-gradient(circle,#0d1930 0,#060a14 62%,#03050a 100%);border:1px solid var(--line);border-radius:12px}
+.legend{position:absolute;left:20px;top:20px;right:20px;display:flex;justify-content:space-between;pointer-events:none;font-size:10px;color:var(--muted)}
+.objects{max-height:31%;overflow:auto;border-top:1px solid var(--line)}
+.obj{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid #141c2d;font-size:12px}
+.obj small{color:var(--muted)}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:6px}
+.loading{padding:12px;color:var(--muted);font-size:12px}
+.modal{position:absolute;z-index:50;inset:0;background:rgba(0,0,0,.76);display:flex;align-items:center;justify-content:center;padding:20px}
+.card{max-width:480px;width:100%;background:#0b1020;border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:0 20px 70px #000}
+.card h2{margin:0 0 8px;font-size:18px}
+.card p{font-size:13px;color:var(--muted);line-height:1.5}
+.card .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.status-ok{color:var(--ok)}.status-warn{color:var(--warn)}.status-danger{color:var(--danger)}
+@media(max-width:800px){
+  .app{grid-template-columns:1fr 1fr}
+  .header h1{font-size:13px}.header p{font-size:9px}
+  .info{grid-template-columns:repeat(2,1fr)}
+  .objects{max-height:34%}
+  .badge{font-size:10px;padding:6px 8px}
+  button{padding:8px 9px;font-size:11px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <section class="camera">
+    <video id="video" autoplay playsinline muted></video>
+    <div class="crosshair"></div>
+    <div class="topbar">
+      <div class="badge" id="heading">Direção: --</div>
+      <div class="badge" id="elevation">Elevação: --</div>
+    </div>
+    <div class="controls">
+      <button class="primary" id="start">Iniciar sensores</button>
+      <button id="refresh">Atualizar céu</button>
+      <button id="flip">Trocar câmera</button>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="header">
+      <h1>SkyFinder NASA</h1>
+      <p>Horizons/JPL + câmera + localização + orientação do aparelho</p>
+    </div>
+    <div class="info">
+      <div class="stat"><b id="loc">--</b><span>localização</span></div>
+      <div class="stat"><b id="time">--</b><span>hora local</span></div>
+      <div class="stat"><b id="target">--</b><span>alvo central</span></div>
+    </div>
+    <div class="skywrap">
+      <canvas id="sky"></canvas>
+      <div class="legend"><span>N 0°</span><span>L 90°</span><span>S 180°</span><span>O 270°</span></div>
+    </div>
+    <div class="objects" id="objects"><div class="loading">Aguardando localização e dados da NASA…</div></div>
+  </section>
+</div>
+
+<div class="modal" id="modal">
+  <div class="card">
+    <h2>SkyFinder NASA</h2>
+    <p>Para funcionar como um “apontador de estrelas”, esta página precisa de câmera, localização e orientação do aparelho. No iPhone/iPad, o Safari normalmente exige que a permissão dos sensores seja solicitada após um toque do usuário.</p>
+    <p>Abra esta página em <b>HTTPS</b> ou em <b>localhost</b>. Câmera e vários sensores do navegador são protegidos por contexto seguro.</p>
+    <div class="row"><button class="primary" id="go">Permitir e iniciar</button><button id="close">Continuar sem sensores</button></div>
+  </div>
+</div>
+
+<script>
+const state={
+  lat:null,lon:null,alt:0,heading:null,elevation:null,
+  camera:'environment',stream:null,objects:[],started:false
+};
+
+const $=id=>document.getElementById(id);
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const rad=d=>d*Math.PI/180;
+const deg=r=>r*180/Math.PI;
+const norm360=x=>(x%360+360)%360;
+
+function fmtDir(a){
+  if(a==null||Number.isNaN(a))return'--';
+  const names=['N','NE','L','SE','S','SO','O','NO'];
+  return names[Math.round(norm360(a)/45)%8];
+}
+function fmtDeg(x){return x==null?'--':x.toFixed(1)+'°'}
+function localISODate(){
+  const d=new Date(),p=n=>String(n).padStart(2,'0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`;
+}
+function localTime(){
+  const d=new Date(),p=n=>String(n).padStart(2,'0');
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+function utcHorizonsTime(){
+  const d=new Date();
+  const p=n=>String(n).padStart(2,'0');
+  const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  return `${d.getUTCFullYear()}-${months[d.getUTCMonth()]}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`;
+}
+function horizonUrl(command){
+  const p=new URLSearchParams({
+    format:'text',
+    COMMAND:`'${command}'`,
+    MAKE_EPHEM:'YES',
+    EPHEM_TYPE:'OBSERVER',
+    CENTER:'coord',
+    COORD_TYPE:'GEODETIC',
+    SITE_COORD:`${state.lon},${state.lat},${(state.alt/1000).toFixed(4)}`,
+    TLIST:`'${utcHorizonsTime()}'`,
+    TIME_TYPE:'UT',
+    TIME_DIGITS:'SECONDS',
+    QUANTITIES:"'4,9'",
+    CSV_FORMAT:'YES',
+    APPARENT:'REFRACTED',
+    ANG_FORMAT:'DEG',
+    EXTRA_PREC:'YES',
+    OBJ_DATA:'NO'
+  });
+  return 'https://ssd.jpl.nasa.gov/api/horizons.api?'+p.toString();
+}
+
+function parseHorizons(text){
+  const start=text.indexOf('$$SOE'),end=text.indexOf('$$EOE');
+  if(start<0||end<0)return null;
+  const line=text.slice(start+5,end).trim().split(/\r?\n/).find(Boolean);
+  if(!line)return null;
+  // Em CSV, a linha contém o tempo, marcadores e depois AZ/EL; usamos os dois últimos números.
+  const nums=[...line.matchAll(/-?\d+(?:\.\d+)?/g)].map(m=>Number(m[0]));
+  if(nums.length<2)return null;
+  let az=nums[nums.length-2],el=nums[nums.length-1];
+  // A magnitude pode ser a última coluna quando QUANTITIES=4,9.
+  // Detectamos AZ/EL pelos valores plausíveis: AZ 0..360 e EL -90..90.
+  for(let i=0;i<nums.length-1;i++){
+    if(nums[i]>=0&&nums[i]<=360&&nums[i+1]>=-90&&nums[i+1]<=90){
+      az=nums[i];el=nums[i+1];
+    }
+  }
+  const mag=nums.length?nums[nums.length-1]:null;
+  return {az,el,mag,line};
+}
+
+async function getBody(body){
+  const r=await fetch(horizonUrl(body.id),{cache:'no-store'});
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  const t=await r.text();
+  const d=parseHorizons(t);
+  if(!d)throw new Error('Sem efemérides');
+  return {...body,...d};
+}
+
+const bodies=[
+ {id:'10',name:'Sol',symbol:'☉',kind:'sun'},
+ {id:'301',name:'Lua',symbol:'☾',kind:'moon'},
+ {id:'199',name:'Mercúrio',symbol:'☿',kind:'planet'},
+ {id:'299',name:'Vênus',symbol:'♀',kind:'planet'},
+ {id:'499',name:'Marte',symbol:'♂',kind:'planet'},
+ {id:'599',name:'Júpiter',symbol:'♃',kind:'planet'},
+ {id:'699',name:'Saturno',symbol:'♄',kind:'planet'},
+ {id:'799',name:'Urano',symbol:'♅',kind:'planet'},
+ {id:'899',name:'Netuno',symbol:'♆',kind:'planet'}
+];
+
+async function loadSky(){
+  if(state.lat==null){return}
+  $('objects').innerHTML='<div class="loading">Consultando NASA/JPL Horizons…</div>';
+  const results=await Promise.allSettled(bodies.map(getBody));
+  state.objects=results.filter(x=>x.status==='fulfilled').map(x=>x.value);
+  renderObjects();
+  drawSky();
+}
+
+function angularDistance(a1,e1,a2,e2){
+  const A=rad(e1),B=rad(e2);
+  const da=rad(a1-a2);
+  return deg(Math.acos(clamp(Math.sin(A)*Math.sin(B)+Math.cos(A)*Math.cos(B)*Math.cos(da),-1,1)));
+}
+
+function renderObjects(){
+  if(!state.objects.length){
+    $('objects').innerHTML='<div class="loading status-danger">Não foi possível obter efemérides. Verifique a conexão.</div>';
+    return;
+  }
+  const sorted=[...state.objects].sort((a,b)=>{
+    const da=state.heading==null?999:angularDistance(a.az,a.el,state.heading,state.elevation||0);
+    const db=state.heading==null?999:angularDistance(b.az,b.el,state.heading,state.elevation||0);
+    return da-db;
+  });
+  $('objects').innerHTML=sorted.map(o=>{
+    const dist=state.heading==null?'':` · ${angularDistance(o.az,o.el,state.heading,state.elevation||0).toFixed(1)}°`;
+    return `<div class="obj"><span><span class="dot" style="background:${o.kind==='sun'?'#ffd166':o.kind==='moon'?'#dfe8ff':'#55d6ff'}"></span>${o.symbol} <b>${o.name}</b></span><small>Az ${o.az.toFixed(1)}° · El ${o.el.toFixed(1)}°</small><small>${dist}</small></div>`;
+  }).join('');
+}
+
+function resizeCanvas(c){
+  const r=c.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);
+  c.width=Math.max(1,Math.floor(r.width*dpr));
+  c.height=Math.max(1,Math.floor(r.height*dpr));
+  return {w:c.width/dpr,h:c.height/dpr,dpr};
+}
+
+function drawSky(){
+  const c=$('sky'),ctx=c.getContext('2d'),{w,h,dpr}=resizeCanvas(c);
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,w,h);
+  const cx=w/2,cy=h/2,R=Math.min(w,h)*.42;
+  ctx.lineWidth=1;
+  // Altitude rings: horizon at outer circle, zenith at center.
+  for(let alt=0;alt<=90;alt+=30){
+    const rr=R*(1-alt/90);
+    ctx.strokeStyle=alt===0?'rgba(130,160,210,.45)':'rgba(130,160,210,.16)';
+    ctx.beginPath();ctx.arc(cx,cy,Math.max(0,rr),0,Math.PI*2);ctx.stroke();
+  }
+  // Cardinal spokes.
+  const cards=[['N',0],['L',90],['S',180],['O',270]];
+  ctx.font='11px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+  for(const [label,a] of cards){
+    const q=rad(a-90),x=cx+Math.cos(q)*R,y=cy+Math.sin(q)*R;
+    ctx.fillStyle='#91a0ba';ctx.fillText(label,x,y);
+    ctx.strokeStyle='rgba(130,160,210,.12)';
+    ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(x,y);ctx.stroke();
+  }
+  // Target direction crosshair.
+  if(state.heading!=null&&state.elevation!=null){
+    const p=project(state.heading,state.elevation,cx,cy,R);
+    ctx.strokeStyle='rgba(85,214,255,.7)';
+    ctx.beginPath();ctx.arc(p.x,p.y,14,0,Math.PI*2);ctx.stroke();
+    ctx.fillStyle='#55d6ff';ctx.beginPath();ctx.arc(p.x,p.y,3,0,Math.PI*2);ctx.fill();
+  }
+  for(const o of state.objects){
+    if(o.el<0)continue;
+    const p=project(o.az,o.el,cx,cy,R);
+    const size=o.kind==='sun'?6:o.kind==='moon'?5:3.5;
+    ctx.shadowBlur=size*3;ctx.shadowColor=o.kind==='sun'?'#ffd166':'#fff';
+    ctx.fillStyle=o.kind==='sun'?'#ffd166':o.kind==='moon'?'#e9efff':'#fff';
+    ctx.beginPath();ctx.arc(p.x,p.y,size,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;
+    ctx.font='10px system-ui';ctx.textAlign='left';ctx.textBaseline='bottom';
+    ctx.fillStyle='#edf3ff';ctx.fillText(o.name,p.x+7,p.y-4);
+  }
+}
+
+function project(az,el,cx,cy,R){
+  const rr=R*(1-clamp(el,0,90)/90);
+  const q=rad(az-90);
+  return {x:cx+Math.cos(q)*rr,y:cy+Math.sin(q)*rr};
+}
+
+function updateUI(){
+  $('heading').textContent=state.heading==null?'Direção: --':`Direção: ${Math.round(state.heading)}° ${fmtDir(state.heading)}`;
+  $('elevation').textContent=state.elevation==null?'Elevação: --':`Elevação: ${fmtDeg(state.elevation)}`;
+  $('loc').textContent=state.lat==null?'--':`${state.lat.toFixed(4)}, ${state.lon.toFixed(4)}`;
+  $('time').textContent=localTime();
+  let target='--';
+  if(state.heading!=null&&state.elevation!=null&&state.objects.length){
+    const best=state.objects.map(o=>({...o,dist:angularDistance(o.az,o.el,state.heading,state.elevation)})).sort((a,b)=>a.dist-b.dist)[0];
+    if(best&&best.dist<8)target=`${best.name} · ${best.dist.toFixed(1)}°`;
+    else target='Nenhum objeto próximo';
+  }
+  $('target').textContent=target;
+  renderObjects();
+  drawSky();
+}
+
+function onOrientation(e){
+  // iOS Safari fornece webkitCompassHeading em graus, relativo ao norte verdadeiro.
+  let h=typeof e.webkitCompassHeading==='number'?e.webkitCompassHeading:null;
+  if(h==null&&typeof e.alpha==='number'){
+    h=360-e.alpha;
+    const so=screen.orientation?.angle||0;
+    h+=so;
+  }
+  if(h!=null)state.heading=norm360(h);
+
+  // Aproximação prática para o eixo vertical do telefone em modo retrato.
+  // beta=0 é telefone vertical; beta≈90 é telefone deitado com a tela para cima.
+  if(typeof e.beta==='number'){
+    state.elevation=clamp(e.beta, -90, 90);
+  }
+  updateUI();
+}
+
+async function startCamera(){
+  if(!navigator.mediaDevices?.getUserMedia)throw new Error('Câmera indisponível neste navegador/contexto.');
+  if(state.stream)state.stream.getTracks().forEach(t=>t.stop());
+  state.stream=await navigator.mediaDevices.getUserMedia({
+    video:{facingMode:{ideal:state.camera},width:{ideal:1280},height:{ideal:720}},
+    audio:false
+  });
+  $('video').srcObject=state.stream;
+}
+
+function requestOrientation(){
+  if(typeof DeviceOrientationEvent==='undefined')throw new Error('Orientação não suportada.');
+  const req=DeviceOrientationEvent.requestPermission;
+  if(typeof req==='function'){
+    return req().then(p=>{
+      if(p!=='granted')throw new Error('Permissão de orientação recusada.');
+      window.addEventListener('deviceorientation',onOrientation,true);
+    });
+  }
+  window.addEventListener('deviceorientationabsolute',onOrientation,true);
+  window.addEventListener('deviceorientation',onOrientation,true);
+}
+
+function getLocation(){
+  return new Promise((resolve,reject)=>{
+    if(!navigator.geolocation)return reject(new Error('Geolocalização indisponível.'));
+    navigator.geolocation.getCurrentPosition(pos=>{
+      state.lat=pos.coords.latitude;
+      state.lon=pos.coords.longitude;
+      state.alt=Number.isFinite(pos.coords.altitude)?pos.coords.altitude:0;
+      resolve(pos);
+    },reject,{enableHighAccuracy:true,timeout:15000,maximumAge:30000});
+  });
+}
+
+async function startAll(){
+  try{
+    await getLocation();
+    await startCamera();
+    await requestOrientation();
+    state.started=true;
+    $('modal').style.display='none';
+    await loadSky();
+    updateUI();
+  }catch(err){
+    console.error(err);
+    $('modal').style.display='flex';
+    alert('Não foi possível iniciar tudo: '+err.message);
+  }
+}
+
+$('go').onclick=startAll;
+$('close').onclick=async()=>{
+  $('modal').style.display='none';
+  try{await getLocation();await loadSky();updateUI()}catch(e){}
+};
+$('start').onclick=startAll;
+$('refresh').onclick=loadSky;
+$('flip').onclick=async()=>{
+  state.camera=state.camera==='environment'?'user':'environment';
+  try{await startCamera()}catch(e){alert(e.message)}
+};
+
+window.addEventListener('resize',drawSky);
+setInterval(updateUI,1000);
+setInterval(loadSky,5*60*1000);
+</script>
+</body>
+</html>
